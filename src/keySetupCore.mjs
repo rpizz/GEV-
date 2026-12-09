@@ -160,6 +160,16 @@ export const KEY_SETUP_KEYS = Object.freeze([
     clientExposed: true,
   }),
   Object.freeze({
+    id: 'strava',
+    title: 'STRAVA ACTIVITIES', // i18n-ignore: provider product name
+    unlocks: msg(
+      'Your ten most recent activity routes on the globe. Save the application credentials here, then use Connect Strava in the Strava Activities layer.',
+    ),
+    getUrl: 'https://www.strava.com/settings/api',
+    envVars: Object.freeze(['STRAVA_CLIENT_ID', 'STRAVA_CLIENT_SECRET']),
+    tier: 'free',
+  }),
+  Object.freeze({
     id: 'launch-library',
     title: 'LAUNCH LIBRARY', // i18n-ignore: provider product name
     unlocks: msg(

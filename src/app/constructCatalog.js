@@ -18,6 +18,7 @@ import { createApplicationRadio } from './layers/radio.js';
 import { createApplicationTraffic } from './layers/traffic.js';
 import { createApplicationBikeshare } from './layers/bikeshare.js';
 import { createApplicationDirections } from './layers/directions.js';
+import { createApplicationStrava } from './layers/strava.js';
 import { createApplicationRecentImagery } from './layers/recentImagery.js';
 import { createOsmPlacesLayer } from '../layers/osmPlaces/index.js';
 import { createApplicationTransit } from './layers/transit.js';
@@ -229,6 +230,7 @@ export function createApplicationCatalog({
         }),
         createApplicationBikeshare({ surface, source: sources.bikeshare }),
         createApplicationDirections({ source: sources.directions }),
+        createApplicationStrava({ source: sources.strava }),
         createApplicationRecentImagery({ source: sources['recent-imagery'] }),
         createOsmPlacesLayer({ overlayHost }),
         vessels,

@@ -24,6 +24,7 @@ import { createGhostMapsSource } from '../layers/ghostMaps/source.js';
 import { createNewsSource } from '../layers/news/source.js';
 import { createShipwrecksSource } from '../layers/shipwrecks/source.js';
 import { createMapillarySource } from '../layers/streetLevel/providers/mapillary/source.js';
+import { createStravaSource } from '../layers/strava/source.js';
 import { createReferenceSources } from '../sources/reference.js';
 import { createLocalAirQualityFieldSource } from '../layers/airQuality/fieldSource.js';
 import { createAirQualitySpotModelSource } from '../layers/airQuality/spotModel.js';
@@ -99,6 +100,7 @@ export function createStandaloneLayerSources(
     mapillary: createMapillarySource({
       token: import.meta.env?.MAPILLARY_CLIENT_TOKEN || '',
     }),
+    strava: createStravaSource(),
     // Same-origin /api/air-quality/field: a local folder of baked model
     // grids when the server is given one (AIR_QUALITY_FIELD_DIR); without
     // it the server answers "not configured" and the layer shows stations

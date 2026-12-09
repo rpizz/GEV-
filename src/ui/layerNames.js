@@ -59,6 +59,7 @@ export const PANEL_LABEL_KEYS = Object.freeze({
   bikeshare: msg('Bike Share'),
   cctv: msg('Cameras'),
   'street-level': msg('Street Level'),
+  strava: msg('Strava Activities'),
   'alpr-cameras': msg('Mapped ALPR Cameras'),
   'local-datacenters': msg('Data Centers'),
   'local-firms': msg('Active Fires'),

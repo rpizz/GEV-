@@ -402,6 +402,22 @@ test('OpenAQ uses the existing free server-side credential registry', () => {
   assert.equal(entry.getUrl, 'https://explore.openaq.org/register');
 });
 
+test('Strava Activities requires and conceals both application credentials', () => {
+  const partial = keySetupStatus({ STRAVA_CLIENT_ID: '12345' });
+  assert.equal(partial.keys.find((key) => key.id === 'strava').set, false);
+  const complete = keySetupStatus({
+    STRAVA_CLIENT_ID: '12345',
+    STRAVA_CLIENT_SECRET: 'private-secret',
+  });
+  const strava = complete.keys.find((key) => key.id === 'strava');
+  assert.equal(strava.set, true);
+  assert.deepEqual(strava.envVars, [
+    'STRAVA_CLIENT_ID',
+    'STRAVA_CLIENT_SECRET',
+  ]);
+  assert.ok(!JSON.stringify(complete).includes('private-secret'));
+});
+
 test('the air-quality key sits among the free optional keys, after NASA FIRMS', () => {
   const ids = KEY_SETUP_KEYS.map((key) => key.id);
   // Most magic per minute first: the 3D planet leads.
