@@ -16,7 +16,13 @@ export function createStravaSource({
   }
   return Object.freeze({
     getStatus: ({ signal } = {}) => request('/status', { signal }),
-    getActivities: ({ signal } = {}) => request('/activities', { signal }),
+    getActivities: ({ signal, rides } = {}) =>
+      request(
+        rides
+          ? `/activities?rides=${encodeURIComponent(rides)}`
+          : '/activities',
+        { signal },
+      ),
     authorizeUrl: '/api/strava/authorize',
   });
 }

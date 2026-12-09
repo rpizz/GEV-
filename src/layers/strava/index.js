@@ -1,16 +1,15 @@
-import * as Cesium from 'cesium';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { drawOf } from '../../render/rendererOf.js';
 
 // Portable layer: English data is translated at the presentation boundary.
 const msg = (text) => text;
-const STRAVA_ORANGE = Cesium.Color.fromCssColorString('#fc4c02');
-const escapeHtml = (value) =>
-  String(value).replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
-        character
-      ],
-  );
+let instances = 0;
+const RIDE_RANGES = [
+  ['1', msg('Last ride')],
+  ['10', msg('Last 10 rides')],
+  ['100', msg('Last 100 rides')],
+  ['all', msg('All time')],
+];
 
 export function createStravaLayer({ source } = {}) {
   if (
@@ -18,13 +17,14 @@ export function createStravaLayer({ source } = {}) {
     typeof source?.getStatus !== 'function'
   )
     throw new TypeError('Strava requires an activity source');
-  let dataSource = null;
+  let routes = null;
   let enabled = false;
   let request = null;
   let count = 0;
   let error = null;
   let status = { configured: false, connected: false, athlete: null };
   let panel = null;
+  let rideRange = '10';
 
   const notify = () => panel?.invalidate?.();
   const connect = () => {
@@ -41,14 +41,17 @@ export function createStravaLayer({ source } = {}) {
     }, 500);
   };
   const load = async () => {
-    if (!enabled || !dataSource) return false;
+    if (!enabled || !routes) return false;
     request?.abort();
     const current = new AbortController();
     request = current;
     try {
-      status = await source.getStatus({ signal: current.signal });
+      const nextStatus = await source.getStatus({ signal: current.signal });
+      if (current.signal.aborted || request !== current || !enabled)
+        return false;
+      status = nextStatus;
       if (!status.connected) {
-        dataSource.entities.removeAll();
+        routes.clear();
         count = 0;
         error = status.configured
           ? msg('Connect your Strava account to show activities')
@@ -59,38 +62,28 @@ export function createStravaLayer({ source } = {}) {
         // controls before the user can press CONNECT STRAVA.
         return true;
       }
-      const payload = await source.getActivities({ signal: current.signal });
+      const payload = await source.getActivities({
+        signal: current.signal,
+        rides: rideRange,
+      });
       if (current.signal.aborted || request !== current || !enabled)
         return false;
-      dataSource.entities.removeAll();
+      const lines = [];
       for (const activity of payload.activities || []) {
         const positions = activity.points.map(([lat, lon]) =>
-          Cesium.Cartesian3.fromDegrees(Number(lon), Number(lat)),
+          fromDegrees(Number(lon), Number(lat)),
         );
         if (positions.length < 2) continue;
-        dataSource.entities.add({
+        lines.push({
           id: `strava:${activity.id}`,
-          name: activity.name,
-          description: `<p>${escapeHtml(activity.type)}</p><p><a href="${escapeHtml(activity.url)}" target="_blank" rel="noopener noreferrer">View on Strava</a></p>`,
-          polyline: {
-            positions,
-            width: 4,
-            material: new Cesium.PolylineGlowMaterialProperty({
-              color: STRAVA_ORANGE.withAlpha(0.95),
-              glowPower: 0.2,
-            }),
-            clampToGround: true,
-          },
-          properties: {
-            type: activity.type,
-            distance: activity.distance,
-            elapsedTime: activity.elapsedTime,
-            startDate: activity.startDate,
-            stravaUrl: activity.url,
-          },
+          positions,
+          widthPx: 4,
+          mode: 'draped',
+          style: { kind: 'glow', color: '#fc4c02', power: 0.2 },
         });
       }
-      count = dataSource.entities.values.length;
+      routes.set(lines);
+      count = lines.length;
       error = null;
       notify();
       return true;
@@ -118,19 +111,21 @@ export function createStravaLayer({ source } = {}) {
     updateInterval: 30 * 60 * 1000,
     init(viewer, options = {}) {
       panel = options.panel || null;
-      dataSource = new Cesium.CustomDataSource('strava-activities');
-      dataSource.show = false;
-      viewer.dataSources.add(dataSource);
+      routes = drawOf(viewer).lines({
+        id: `strava-activities:${++instances}`,
+        clampTo: 'both',
+        show: false,
+      });
     },
     enable() {
       enabled = true;
-      dataSource.show = true;
+      routes.show = true;
     },
     disable() {
       enabled = false;
       request?.abort();
       request = null;
-      if (dataSource) dataSource.show = false;
+      if (routes) routes.show = false;
     },
     update: load,
     getStats() {
@@ -145,24 +140,41 @@ export function createStravaLayer({ source } = {}) {
           onClick: connect,
         });
       }
-      if (status.connected)
+      if (status.connected) {
+        for (const [id, label] of RIDE_RANGES) {
+          chips.push({
+            id: `rides-${id}`,
+            label,
+            active: rideRange === id,
+            onClick: () => {
+              if (rideRange === id) return;
+              rideRange = id;
+              routes?.clear();
+              count = 0;
+              error = null;
+              notify();
+              void load();
+            },
+          });
+        }
         chips.push({
           id: 'refresh',
           label: msg('REFRESH'),
           onClick: () => void load(),
         });
+      }
       const athlete = status.athlete
         ? `${status.athlete.firstname} ${status.athlete.lastname}`.trim()
         : '';
       return {
         chips,
-        info: athlete ? `Connected as ${athlete} · last 10 activities` : error,
+        info: error || (athlete ? `Connected as ${athlete}` : ''),
       };
     },
-    destroy(viewer) {
+    destroy() {
       request?.abort();
-      if (dataSource) viewer.dataSources.remove(dataSource, true);
-      dataSource = null;
+      routes?.dispose();
+      routes = null;
       panel = null;
       enabled = false;
     },

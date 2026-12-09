@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { decodePolyline } from '../../src/data/placeBoundaries.js';
 import { admitSameSite } from './common/same-site.js';
 
 const AUTHORIZE_URL = 'https://www.strava.com/oauth/authorize';
@@ -8,6 +9,46 @@ const TOKEN_URL = 'https://www.strava.com/api/v3/oauth/token';
 const API_ROOT = 'https://www.strava.com/api/v3';
 const STATE_TTL_MS = 10 * 60 * 1000;
 const ACTIVITY_LIMIT = 10;
+const RIDE_LIMITS = new Map([
+  ['1', 1],
+  ['10', 10],
+  ['100', 100],
+  ['all', Infinity],
+]);
+
+export async function listRideRoutes(limit, getPage) {
+  const rides = [];
+  for (let page = 1; rides.length < limit; page++) {
+    const activities = await getPage(page);
+    if (!Array.isArray(activities))
+      throw new Error('Invalid Strava activity list');
+    if (!activities.length) break;
+    for (const activity of activities) {
+      const type = activity.sport_type || activity.type || '';
+      if (!type.endsWith('Ride') && !['Handcycle', 'Velomobile'].includes(type))
+        continue;
+      const encoded = activity.map?.summary_polyline;
+      if (typeof encoded !== 'string' || !encoded) continue;
+      // The decoder returns axes in encoded order; Strava encodes latitude first.
+      const points = decodePolyline(encoded).filter(
+        ([lat, lon]) => Math.abs(lat) <= 90 && Math.abs(lon) <= 180,
+      );
+      if (points.length < 2) continue;
+      rides.push({
+        id: String(activity.id),
+        name: String(activity.name || 'Activity'),
+        type,
+        startDate: activity.start_date || null,
+        distance: Number(activity.distance) || 0,
+        elapsedTime: Number(activity.elapsed_time) || 0,
+        points,
+        url: `https://www.strava.com/activities/${activity.id}`,
+      });
+      if (rides.length === limit) break;
+    }
+  }
+  return rides;
+}
 
 const json = (res, status, payload) => {
   res.statusCode = status;
@@ -85,9 +126,10 @@ async function accessToken(sourceRoot, fetchImpl) {
   return auth.access_token;
 }
 
-async function stravaGet(endpoint, token, fetchImpl) {
+async function stravaGet(endpoint, token, fetchImpl, signal) {
   const response = await fetchImpl(`${API_ROOT}${endpoint}`, {
     headers: { Authorization: `Bearer ${token}` },
+    signal,
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok)
@@ -214,9 +256,35 @@ export function stravaProxy({
         );
       }
       if (route === '/activities' && req.method === 'GET') {
+        const range = url.searchParams.get('rides');
+        if (range !== null && !RIDE_LIMITS.has(range))
+          return json(res, 400, { error: 'Invalid ride range' });
         if (!configured) return json(res, 503, { error: 'not_configured' });
         const token = await accessToken(sourceRoot, fetchImpl);
         if (!token) return json(res, 401, { error: 'not_connected' });
+        if (range !== null) {
+          const controller = new AbortController();
+          const cancel = () => controller.abort();
+          res.once('close', cancel);
+          try {
+            const activities = await listRideRoutes(
+              RIDE_LIMITS.get(range),
+              (page) =>
+                stravaGet(
+                  `/athlete/activities?per_page=200&page=${page}`,
+                  token,
+                  fetchImpl,
+                  controller.signal,
+                ),
+            );
+            return json(res, 200, { activities });
+          } catch (error) {
+            if (!controller.signal.aborted) throw error;
+            return;
+          } finally {
+            res.off('close', cancel);
+          }
+        }
         const activities = await stravaGet(
           `/athlete/activities?per_page=${ACTIVITY_LIMIT}&page=1`,
           token,
